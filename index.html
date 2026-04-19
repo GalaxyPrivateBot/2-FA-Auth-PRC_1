@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crystal 2FA - MD Rakib Robee</title>
+    <style>
+        :root {
+            --glass-bg: rgba(255, 255, 255, 0.05);
+            --glass-border: rgba(255, 255, 255, 0.3);
+            --accent-white: #ffffff;
+        }
+
+        body {
+            margin: 0; padding: 0;
+            background: #000; /* পিউর ব্ল্যাক ব্যাকগ্রাউন্ড */
+            display: flex; justify-content: center; align-items: center;
+            min-height: 100vh; font-family: 'Segoe UI', sans-serif;
+            overflow: hidden; color: #fff;
+        }
+
+        /* মেইন কার্ড ডিজাইন */
+        .glass-card {
+            background: var(--glass-bg);
+            backdrop-filter: blur(25px);
+            -webkit-backdrop-filter: blur(25px);
+            border: 1.5px solid var(--glass-border);
+            border-radius: 35px;
+            padding: 40px;
+            width: 350px;
+            text-align: center;
+            position: relative;
+            box-shadow: 0 0 40px rgba(255, 255, 255, 0.05);
+            overflow: hidden; /* ঢেউ এনিমেশনের জন্য */
+        }
+
+        .header h1 {
+            font-size: 26px; font-weight: 800; margin: 0;
+            letter-spacing: 1px; color: #fff;
+        }
+
+        .header p {
+            font-size: 11px; text-transform: uppercase;
+            letter-spacing: 4px; color: rgba(255, 255, 255, 0.5);
+            margin: 8px 0 25px 0;
+        }
+
+        /* ইনপুট বক্স */
+        input {
+            width: 100%; padding: 15px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid var(--glass-border);
+            border-radius: 15px; color: #fff;
+            text-align: center; font-size: 16px;
+            outline: none; margin-bottom: 20px;
+            box-sizing: border-box;
+        }
+
+        /* বাটন স্টাইল */
+        .btn-main {
+            width: 100%; padding: 16px;
+            background: #fff; color: #000;
+            border: none; border-radius: 15px;
+            font-weight: 800; font-size: 14px;
+            text-transform: uppercase; cursor: pointer;
+            transition: 0.3s; margin-bottom: 12px;
+        }
+
+        .btn-clear {
+            background: transparent; color: #fff;
+            border: 1px solid var(--glass-border);
+            width: 100%; padding: 12px; border-radius: 15px;
+            cursor: pointer; font-size: 12px;
+            transition: 0.3s;
+        }
+
+        /* কোড ডিসপ্লে */
+        .code-box {
+            margin-top: 25px; padding: 20px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 20px; border: 1px dashed var(--glass-border);
+            cursor: pointer; position: relative;
+        }
+
+        #otpCode {
+            font-size: 45px; font-weight: 900;
+            letter-spacing: 6px; margin: 0;
+        }
+
+        .timer {
+            font-size: 10px; color: rgba(255, 255, 255, 0.4);
+            margin-top: 10px; font-family: monospace;
+        }
+
+        /* ক্লিয়ার ঢেউ এনিমেশন (Wave) */
+        .wave-effect {
+            position: absolute; top: 50%; left: 50%;
+            width: 0; height: 0;
+            background: rgba(255, 255, 255, 0.4);
+            border-radius: 50%; transform: translate(-50%, -50%);
+            pointer-events: none;
+        }
+
+        @keyframes waveAnimation {
+            0% { width: 0; height: 0; opacity: 1; }
+            100% { width: 800px; height: 800px; opacity: 0; }
+        }
+
+        /* কপি টোস্ট */
+        #toast {
+            position: fixed; bottom: 30px;
+            background: #fff; color: #000;
+            padding: 10px 25px; border-radius: 50px;
+            font-size: 12px; font-weight: bold;
+            display: none; z-index: 100;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="glass-card" id="card">
+        <div class="header">
+            <h1>MD Rakib Robee</h1>
+            <p>Prince of the Galaxy</p>
+        </div>
+
+        <input type="text" id="secret" placeholder="ENTER SECRET KEY" autocomplete="off">
+
+        <button class="btn-main" onclick="genAndCopy()">Generate & Copy</button>
+        <button class="btn-clear" onclick="clearWithWave()">Clear & Refresh</button>
+
+        <div class="code-box" onclick="copyOnly()">
+            <p id="otpCode">------</p>
+            <div class="timer" id="timer">READY</div>
+        </div>
+
+        <div id="wave" class="wave-effect"></div>
+    </div>
+
+    <div id="toast">COPIED SUCCESSFULLY!</div>
+
+<script>
+    // --- TOTP Logic (আপনার সেই নির্ভুল কোড) ---
+    function base32ToBuffer(base32) {
+        let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        let buffer = []; let bits = 0; let value = 0;
+        for (let i = 0; i < base32.length; i++) {
+            let val = alphabet.indexOf(base32.charAt(i).toUpperCase());
+            if (val === -1) continue;
+            value = (value << 5) | val; bits += 5;
+            if (bits >= 8) {
+                buffer.push((value >>> (bits - 8)) & 255);
+                bits -= 8;
+            }
+        }
+        return new Uint8Array(buffer);
+    }
+
+    async function generateHMAC(keyBuffer, counter) {
+        let cryptoKey = await crypto.subtle.importKey("raw", keyBuffer, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+        let counterBuffer = new ArrayBuffer(8);
+        let view = new DataView(counterBuffer);
+        view.setUint32(4, counter, false);
+        return await crypto.subtle.sign("HMAC", cryptoKey, counterBuffer);
+    }
+
+    // জেনারেট এবং অটো কপি
+    async function genAndCopy() {
+        let secret = document.getElementById('secret').value.replace(/\s/g, '');
+        if(!secret) return;
+
+        try {
+            let keyBuffer = base32ToBuffer(secret);
+            let counter = Math.floor(Math.floor(Date.now() / 1000) / 30);
+            let hmacBuffer = await generateHMAC(keyBuffer, counter);
+            let hmacArray = new Uint8Array(hmacBuffer);
+            let offset = hmacArray[hmacArray.length - 1] & 0xf;
+            let code = ((hmacArray[offset] & 0x7f) << 24) | ((hmacArray[offset + 1] & 0xff) << 16) | ((hmacArray[offset + 2] & 0xff) << 8) | (hmacArray[offset + 3] & 0xff);
+            let finalCode = (code % 1000000).toString().padStart(6, '0');
+
+            document.getElementById('otpCode').innerText = finalCode;
+            
+            // সব ব্রাউজারে কাজ করার জন্য কপি কমান্ড
+            copyToClipboard(finalCode);
+            startTimer();
+        } catch(e) {
+            document.getElementById('otpCode').innerText = "ERROR";
+        }
+    }
+
+    // কোডের ওপর ক্লিক করলে কপি
+    function copyOnly() {
+        let code = document.getElementById('otpCode').innerText;
+        if(code !== "------" && code !== "ERROR") {
+            copyToClipboard(code);
+        }
+    }
+
+    // কপি মেকানিজম (Chrome/Mobile Compatible)
+    function copyToClipboard(text) {
+        let tempInput = document.createElement("input");
+        tempInput.value = text;
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        document.execCommand("copy");
+        document.body.removeChild(tempInput);
+
+        let toast = document.getElementById('toast');
+        toast.style.display = 'block';
+        setTimeout(() => toast.style.display = 'none', 1500);
+    }
+
+    // ঢেউ এনিমেশনসহ ক্লিয়ার
+    function clearWithWave() {
+        let wave = document.getElementById('wave');
+        wave.style.animation = 'none';
+        wave.offsetHeight; // রেন্ডার রিফ্রেশ
+        wave.style.animation = 'waveAnimation 0.6s ease-out';
+
+        setTimeout(() => {
+            document.getElementById('secret').value = '';
+            document.getElementById('otpCode').innerText = '------';
+            document.getElementById('timer').innerText = 'READY';
+            if (window.timerInterval) clearInterval(window.timerInterval);
+        }, 300);
+    }
+
+    function startTimer() {
+        if (window.timerInterval) clearInterval(window.timerInterval);
+        window.timerInterval = setInterval(() => {
+            let secondsLeft = 30 - (Math.floor(Date.now() / 1000) % 30);
+            document.getElementById('timer').innerText = `NEXT CODE IN: ${secondsLeft}S`;
+            if (secondsLeft === 30) genAndCopy();
+        }, 1000);
+    }
+</script>
+
+</body>
+</html>
